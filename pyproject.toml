@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cyclecast"
+version = "0.1.0"
+description = "Forecasting degradation in non-homogeneous cycles: regime clustering, one model per group, walk-forward evaluation and a Spark map/reduce backend"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Gabriel Valverde Castilla" }]
+keywords = ["time series", "fouling", "membranes", "predictive maintenance", "spark", "forecasting"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "numpy>=1.24",
+  "pandas>=2.0",
+  "scipy>=1.10",
+  "scikit-learn>=1.3",
+  "openpyxl>=3.1",
+]
+
+[project.optional-dependencies]
+spark = ["pyspark>=3.5", "pyarrow>=14"]
+dev = ["pytest>=8", "ruff>=0.5", "pyarrow>=14"]
+
+[project.urls]
+Repository = "https://github.com/gvalverd/cyclecast"
+
+[project.scripts]
+cyclecast = "cyclecast.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["spark: needs pyspark and Java", "data: needs the UF dataset (CYCLECAST_UF_ROOT)"]
