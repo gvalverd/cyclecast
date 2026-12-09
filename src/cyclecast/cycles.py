@@ -18,6 +18,22 @@ def water_viscosity(temp_c):
     return 0.02939 * np.exp(507.88 / (t + 273.15 - 149.3))
 
 
+PSI_TO_PA = 6894.757
+GPM_TO_M3S = 6.30902e-5
+
+
+def resistance_m1(tmp_psi, flow_gpm, temp_c, area_m2: float = 150.0):
+    """Hydraulic resistance in m⁻¹ from Darcy's law, R = ΔP / (μ J), with J = Q / A.
+
+    Default area: three inside-out multibore modules of 50 m² each (Gu, UCLA PhD
+    thesis, 2017). ``temp_c`` sets the water viscosity.
+    """
+    mu = water_viscosity(temp_c) * 1e-3  # Pa·s
+    j = np.asarray(flow_gpm, float) * GPM_TO_M3S / area_m2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.asarray(tmp_psi, float) * PSI_TO_PA / (mu * j)
+
+
 def segment_cycles(df: pd.DataFrame, bw_threshold: float = 15.0, feed_threshold: float = 5.0,
                    min_duration_s: float = 120.0) -> pd.DataFrame:
     """Label each row with ``phase`` (``filtration``, ``backwash`` or ``idle``) and

@@ -102,3 +102,9 @@ def test_local_backend_matches_sequential():
     b = CycleRegimeForecaster(n_clusters=2, min_group=5,
                               fit_groups=LocalBackend(n_jobs=2).fit_groups).fit(X, y).predict(X)
     np.testing.assert_allclose(a, b, rtol=1e-9)
+
+
+def test_resistance_units():
+    from cyclecast.cycles import resistance_m1
+    r = resistance_m1(10.0, 20.0, 20.0)  # 10 psi, 20 gpm over 150 m2 at 20 °C
+    assert 5e12 < r < 1e13               # order of magnitude of a fouled UF membrane
