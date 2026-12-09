@@ -115,3 +115,68 @@ def cycle_table(df: pd.DataFrame, run: str | None = None, edge_frac: float = 0.1
     if run is not None:
         ct.insert(0, "run", run)
     return ct
+
+
+MODULE_FLOWS = ("e1_flow", "e2_flow", "e3_flow")
+
+
+def module_cycle_table(df: pd.DataFrame, run: str | None = None,
+                       modules: tuple[str, ...] = MODULE_FLOWS, flow_threshold: float = 3.0,
+                       min_duration_s: float = 120.0, edge_frac: float = 0.15,
+                       skip_s: float = 60.0) -> pd.DataFrame:
+    """One row per filtration cycle **of each module**.
+
+    Multi-module skids often backwash one module while the others keep filtering, so
+    the system-level cycles of :func:`cycle_table` interleave modules. Here a module's
+    cycle is a contiguous stretch with its own inflow above ``flow_threshold`` gpm, and
+    its resistance index uses its own flow: modules in parallel share the
+    transmembrane pressure, so ``r = tmp * mu(T)/mu(20) / flow_module``.
+    """
+    d = df.copy()
+    d["tmp"] = d["uf_inlet_p"] - d["uf_filtrate_p"]
+    mu = pd.Series(water_viscosity(d["temperature"]) / water_viscosity(20.0)
+                   if "temperature" in d else 1.0, index=d.index)
+    rows = []
+    t = d["elapsed_s"].to_numpy(float)
+    for m in modules:
+        if m not in d or d[m].fillna(0).max() < flow_threshold:
+            continue
+        act = d[m].fillna(0).to_numpy() > flow_threshold
+        start = act & ~np.r_[False, act[:-1]]
+        seg = np.where(act, np.cumsum(start), 0)
+        k = 0
+        for s in np.unique(seg[seg > 0]):
+            idx = np.flatnonzero(seg == s)
+            if t[idx[-1]] - t[idx[0]] < min_duration_s:
+                continue
+            g = d.iloc[idx]
+            g2 = g[g["elapsed_s"] - g["elapsed_s"].iloc[0] >= skip_s]
+            if len(g2) < 3:
+                g2 = g
+            r = g2["tmp"] * mu.loc[g2.index] / g2[m].where(g2[m] > 0)
+            n = max(1, int(round(edge_frac * len(g2))))
+            k += 1
+            row = dict(module=m.split("_")[0], mcycle=k, start_s=float(t[idx[0]]),
+                       duration_s=float(t[idx[-1]] - t[idx[0]]), n_obs=len(idx),
+                       flow=float(g2[m].median()),
+                       tmp_start=_edge(g2["tmp"], n, False), tmp_end=_edge(g2["tmp"], n, True),
+                       r_start=_edge(r, n, False), r_end=_edge(r, n, True))
+            for col in ("temperature", "turbidity", "coagulant_dose", "feed_flow"):
+                if col in g2:
+                    row[col] = float(g2[col].median())
+            if "time" in g:
+                row["time"] = g["time"].iloc[0]
+            rows.append(row)
+    mt = pd.DataFrame(rows)
+    if mt.empty:
+        return mt
+    mt = mt.sort_values(["module", "mcycle"]).reset_index(drop=True)
+    mt["r_fouling"] = mt["r_end"] - mt["r_start"]
+    mt["r_rate"] = mt["r_fouling"] / (mt["duration_s"] / 3600.0)
+    g = mt.groupby("module")
+    mt["r_recovery"] = g["r_end"].shift(1) - mt["r_start"]
+    mt["backwash_eff"] = g["r_end"].shift(1) / mt["r_start"]   # >1: backwash removed resistance
+    if run is not None:
+        mt.insert(0, "run", run)
+        mt.insert(1, "unit", run + ":" + mt["module"])
+    return mt

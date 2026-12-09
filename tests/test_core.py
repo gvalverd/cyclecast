@@ -108,3 +108,24 @@ def test_resistance_units():
     from cyclecast.cycles import resistance_m1
     r = resistance_m1(10.0, 20.0, 20.0)  # 10 psi, 20 gpm over 150 m2 at 20 °C
     assert 5e12 < r < 1e13               # order of magnitude of a fouled UF membrane
+
+
+def test_module_cycles_separate_interleaved_modules():
+    from cyclecast import module_cycle_table
+    # three modules in rotation: each filters for two slots, then backwashes for one
+    rows, t = [], 0.0
+    rng = np.random.default_rng(0)
+    r = {"e1": 0.3, "e2": 0.5, "e3": 0.7}            # different resistance per module
+    for slot in range(30):
+        off = ("e1", "e2", "e3")[slot % 3]
+        for _ in range(10):
+            fl = {m: (0.0 if m == off else 10.0) for m in r}
+            tmp = 10 * np.mean([r[m] for m in r if m != off])
+            rows.append(dict(elapsed_s=t, feed_flow=20.0, backwash_flow=30.0,
+                             uf_inlet_p=10 + tmp + rng.normal(0, .01), uf_filtrate_p=10.0,
+                             temperature=20.0, e1_flow=fl["e1"], e2_flow=fl["e2"], e3_flow=fl["e3"]))
+            t += 60
+    mt = module_cycle_table(pd.DataFrame(rows), run="x")
+    assert set(mt["module"]) == {"e1", "e2", "e3"}
+    assert mt.groupby("module").size().min() >= 8
+    assert mt["duration_s"].median() >= 19 * 60       # a module filters for two slots

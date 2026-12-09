@@ -53,11 +53,13 @@ model = CycleRegimeForecaster(n_clusters="auto").fit(X, y)
 
 ```bash
 cyclecast uf-download data/uf                       # ~356 MB from Zenodo, MD5-checked
-cyclecast uf-cycles data/uf cycles.csv --n-jobs 4   # local, 4 processes
+cyclecast uf-cycles data/uf cycles.csv --n-jobs 4   # local, 4 processes, one row per module cycle
 cyclecast uf-cycles data/uf cycles.csv --backend spark --master "local[*]"
 ```
 
-The loader reads the six formats that the archive mixes (raw logs with or without a
+The UF skid filters with two of its three modules while the third backwashes, so
+system-level cycles interleave modules; `--level module` (default) builds each
+module's own cycles from its own inflow. The loader reads the six formats that the archive mixes (raw logs with or without a
 header, whitespace exports, processed sheets, `.xlsx` saved as `.csv`) and skips the
 reverse-osmosis logs. Data: Zhou, Khan, Gu, Christofides and Cohen, *Performance data
 for ultrafiltration treatment of seawater reverse osmosis feedwater*, Dryad,
@@ -67,7 +69,7 @@ for ultrafiltration treatment of seawater reverse osmosis feedwater*, Dryad,
 
 | Module | What it does |
 |---|---|
-| `cycles` | `segment_cycles` (filtration / backwash / idle), `cycle_table` (duration, flux, TMP, temperature-corrected resistance index, fouling within the cycle and recovery by the backwash) |
+| `cycles` | `segment_cycles` (filtration / backwash / idle), `cycle_table` (system cycles), `module_cycle_table` (one row per cycle **of each module**, for skids that backwash modules in rotation), `resistance_m1` (Darcy resistance in m⁻¹) |
 | `supervised` | lags within each run only; target `h` cycles ahead; persistence column |
 | `validation` | `WalkForward` over ordered runs or cycles, with gap and sliding window |
 | `models` | `Persistence`, `GlobalModel`, `CycleRegimeForecaster`, `select_k`, `cluster_stability` |

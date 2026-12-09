@@ -20,6 +20,8 @@ def main(argv=None) -> int:
     c.add_argument("--backend", choices=["local", "spark"], default="local")
     c.add_argument("--n-jobs", type=int, default=1)
     c.add_argument("--master", default="local[*]")
+    c.add_argument("--level", choices=["system", "module"], default="module",
+                   help="system cycles, or one row per cycle of each module (default)")
     a = ap.parse_args(argv)
 
     if a.cmd == "uf-download":
@@ -40,7 +42,8 @@ def main(argv=None) -> int:
         from .backends.local import LocalBackend
         be = LocalBackend(a.n_jobs)
     t0 = time.perf_counter()
-    table = be.map_runs(uf.run_cycle_table, items)
+    fn = uf.run_module_table if a.level == "module" else uf.run_cycle_table
+    table = be.map_runs(fn, items)
     dt = time.perf_counter() - t0
     split = dict(zip(runs["run"], runs["split"], strict=True))
     table.insert(1, "split", table["run"].map(split))
