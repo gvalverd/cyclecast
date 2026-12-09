@@ -12,7 +12,9 @@ Install with ``pip install cyclecast[spark]`` (needs Java 17+).
 
 from __future__ import annotations
 
+import os
 import pickle
+import sys
 from collections.abc import Callable
 
 import numpy as np
@@ -29,6 +31,9 @@ except ImportError as e:  # pragma: no cover
 class SparkBackend:
     def __init__(self, spark: SparkSession | None = None, master: str = "local[*]",
                  partitions: int | None = None):
+        # executors must use this interpreter, where cyclecast is installed
+        os.environ.setdefault("PYSPARK_PYTHON", sys.executable)
+        os.environ.setdefault("PYSPARK_DRIVER_PYTHON", sys.executable)
         self.spark = spark or (SparkSession.builder.master(master)
                                .appName("cyclecast")
                                .config("spark.sql.execution.arrow.pyspark.enabled", "true")
