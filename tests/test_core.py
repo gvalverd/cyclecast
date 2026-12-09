@@ -129,3 +129,11 @@ def test_module_cycles_separate_interleaved_modules():
     assert set(mt["module"]) == {"e1", "e2", "e3"}
     assert mt.groupby("module").size().min() >= 8
     assert mt["duration_s"].median() >= 19 * 60       # a module filters for two slots
+
+
+def test_delta_framing_reconstructs_levels():
+    ct = table(4)
+    lev = make_supervised(ct, target="r_start", features=["r_start", "r_rate"], lags=2)
+    dl = make_supervised(ct, target="r_start", features=["r_start", "r_rate"], lags=2, delta=True)
+    np.testing.assert_allclose(dl["y"] + dl["y_persist"], lev["y"])
+    assert "r_start_diff1" in feature_columns(dl) and "y_level" not in feature_columns(dl)
