@@ -137,3 +137,19 @@ def test_delta_framing_reconstructs_levels():
     dl = make_supervised(ct, target="r_start", features=["r_start", "r_rate"], lags=2, delta=True)
     np.testing.assert_allclose(dl["y"] + dl["y_persist"], lev["y"])
     assert "r_start_diff1" in feature_columns(dl) and "y_level" not in feature_columns(dl)
+
+
+def test_signatures_use_fixed_window_and_no_length():
+    from cyclecast import module_cycle_signatures
+    rows, t = [], 0.0
+    for slot in range(12):
+        off = ("e1", "e2", "e3")[slot % 3]
+        for i in range(600):                             # 10 min per slot at 1 s
+            fl = {m: (0.0 if m == off else 10.0) for m in ("e1", "e2", "e3")}
+            rows.append(dict(elapsed_s=t, uf_inlet_p=15 + 0.001 * i, uf_filtrate_p=10.0,
+                             temperature=20.0, e1_flow=fl["e1"], e2_flow=fl["e2"], e3_flow=fl["e3"]))
+            t += 1
+    sig = module_cycle_signatures(pd.DataFrame(rows), run="x", windows_min=(3, 30))
+    assert "w3_r_drift" in sig and sig["w3_r_drift"].notna().all()
+    assert not any("duration" in c for c in sig.columns)
+    assert "w30_r_drift" not in sig or sig["w30_r_drift"].isna().all()   # cycles are 20 min

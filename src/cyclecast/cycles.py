@@ -180,3 +180,90 @@ def module_cycle_table(df: pd.DataFrame, run: str | None = None,
         mt.insert(0, "run", run)
         mt.insert(1, "unit", run + ":" + mt["module"])
     return mt
+
+
+SIGNATURE_VARS = ("r", "tmp", "flow", "temperature", "turbidity")
+
+
+def _window_signature(t_min: np.ndarray, V: dict[str, np.ndarray], prefix: str) -> dict:
+    """Parameters of the stochastic process over a window, without absolute levels:
+    drift (OLS slope per minute), diffusion (std of increments per sqrt-minute),
+    persistence (lag-1 autocorrelation of increments), relative drift of the
+    resistance and cross-correlation of resistance increments with each variable."""
+    out = {}
+    dt = np.diff(t_min)
+    dt[dt <= 0] = np.nan
+    inc = {}
+    for v, x in V.items():
+        ok = np.isfinite(x)
+        if ok.sum() < 5:
+            continue
+        tt, xx = t_min[ok], x[ok]
+        slope = np.polyfit(tt - tt[0], xx, 1)[0] if np.ptp(tt) > 0 else np.nan
+        d = np.diff(x) / np.sqrt(dt)
+        d = d[np.isfinite(d)]
+        inc[v] = np.diff(x)
+        out[f"{prefix}{v}_drift"] = float(slope)
+        out[f"{prefix}{v}_diff"] = float(np.std(d)) if len(d) > 2 else np.nan
+        out[f"{prefix}{v}_ac1"] = (float(np.corrcoef(d[:-1], d[1:])[0, 1])
+                                   if len(d) > 4 and np.std(d) > 0 else np.nan)
+    if "r" in V and np.isfinite(V["r"]).sum() >= 5:
+        r0 = np.nanmedian(V["r"][: max(3, len(V["r"]) // 10)])
+        out[f"{prefix}r_rel_drift"] = out.get(f"{prefix}r_drift", np.nan) / r0 if r0 else np.nan
+        for v in V:
+            if v != "r" and v in inc and "r" in inc:
+                a, b = inc["r"], inc[v]
+                ok = np.isfinite(a) & np.isfinite(b)
+                out[f"{prefix}xc_r_{v}"] = (float(np.corrcoef(a[ok], b[ok])[0, 1])
+                                            if ok.sum() > 4 and np.std(a[ok]) > 0 and np.std(b[ok]) > 0
+                                            else np.nan)
+    return out
+
+
+def module_cycle_signatures(df: pd.DataFrame, run: str | None = None,
+                            windows_min: tuple[float, ...] = (3, 5, 10, 20),
+                            modules: tuple[str, ...] = MODULE_FLOWS, flow_threshold: float = 3.0,
+                            min_duration_s: float = 120.0, skip_s: float = 30.0) -> pd.DataFrame:
+    """Signature of the **first T minutes** of each module cycle, for every T in
+    ``windows_min``: the same window length for every cycle, so that the signature
+    cannot encode the cycle's length. Columns ``w{T}_<var>_<param>``; a window is
+    left empty when the cycle is shorter than ``skip_s + T``. Rows align with
+    :func:`module_cycle_table` (same ``module`` and ``mcycle``)."""
+    d = df.copy()
+    d["tmp"] = d["uf_inlet_p"] - d["uf_filtrate_p"]
+    mu = pd.Series(water_viscosity(d["temperature"]) / water_viscosity(20.0)
+                   if "temperature" in d else 1.0, index=d.index)
+    t = d["elapsed_s"].to_numpy(float)
+    rows = []
+    for m in modules:
+        if m not in d or d[m].fillna(0).max() < flow_threshold:
+            continue
+        act = d[m].fillna(0).to_numpy() > flow_threshold
+        start = act & ~np.r_[False, act[:-1]]
+        seg = np.where(act, np.cumsum(start), 0)
+        k = 0
+        for s in np.unique(seg[seg > 0]):
+            idx = np.flatnonzero(seg == s)
+            if t[idx[-1]] - t[idx[0]] < min_duration_s:
+                continue
+            k += 1
+            g = d.iloc[idx]
+            rel = (g["elapsed_s"].to_numpy(float) - t[idx[0]] - skip_s) / 60.0
+            row = {"module": m.split("_")[0], "mcycle": k}
+            V_all = {"r": (g["tmp"] * mu.loc[g.index] / g[m].where(g[m] > 0)).to_numpy(float),
+                     "tmp": g["tmp"].to_numpy(float), "flow": g[m].to_numpy(float)}
+            for v in ("temperature", "turbidity"):
+                if v in g:
+                    V_all[v] = g[v].to_numpy(float)
+            for T in windows_min:
+                w = (rel >= 0) & (rel <= T)
+                if rel.max() < T or w.sum() < 5:
+                    continue
+                row.update(_window_signature(rel[w], {v: x[w] for v, x in V_all.items()},
+                                             prefix=f"w{T:g}_"))
+            rows.append(row)
+    out = pd.DataFrame(rows)
+    if run is not None and len(out):
+        out.insert(0, "run", run)
+        out.insert(1, "unit", run + ":" + out["module"])
+    return out
