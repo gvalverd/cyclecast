@@ -20,7 +20,7 @@ def main(argv=None) -> int:
     c.add_argument("--backend", choices=["local", "spark"], default="local")
     c.add_argument("--n-jobs", type=int, default=1)
     c.add_argument("--master", default="local[*]")
-    c.add_argument("--level", choices=["system", "module", "signature"], default="module",
+    c.add_argument("--level", choices=["system", "module", "signature", "trajectory"], default="module",
                    help="system cycles, or one row per cycle of each module (default)")
     a = ap.parse_args(argv)
 
@@ -43,7 +43,8 @@ def main(argv=None) -> int:
         be = LocalBackend(a.n_jobs)
     t0 = time.perf_counter()
     fn = {"module": uf.run_module_table, "system": uf.run_cycle_table,
-          "signature": uf.run_module_signatures}[a.level]
+          "signature": uf.run_module_signatures,
+          "trajectory": uf.run_module_trajectories}[a.level]
     table = be.map_runs(fn, items)
     dt = time.perf_counter() - t0
     split = dict(zip(runs["run"], runs["split"], strict=True))

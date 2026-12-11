@@ -267,3 +267,60 @@ def module_cycle_signatures(df: pd.DataFrame, run: str | None = None,
         out.insert(0, "run", run)
         out.insert(1, "unit", run + ":" + out["module"])
     return out
+
+
+def module_cycle_trajectories(df: pd.DataFrame, run: str | None = None, step_s: float = 60.0,
+                              modules: tuple[str, ...] = MODULE_FLOWS, flow_threshold: float = 3.0,
+                              min_duration_s: float = 120.0, skip_s: float = 30.0) -> pd.DataFrame:
+    """Within-cycle trajectories of each module cycle on a regular grid.
+
+    Long format, one row per (module cycle, grid step): ``t_min`` from the start of the
+    cycle (after ``skip_s`` of ramp-up), the module resistance index ``r`` and the
+    exogenous variables (``tmp``, ``flow``, ``temperature``, ``turbidity``), each the
+    median of the raw samples in the step. Each cycle is one realisation of the
+    stochastic process of its regime; the rows feed pooled autoregressive models.
+    """
+    d = df.copy()
+    d["tmp"] = d["uf_inlet_p"] - d["uf_filtrate_p"]
+    mu = pd.Series(water_viscosity(d["temperature"]) / water_viscosity(20.0)
+                   if "temperature" in d else 1.0, index=d.index)
+    t = d["elapsed_s"].to_numpy(float)
+    parts = []
+    for m in modules:
+        if m not in d or d[m].fillna(0).max() < flow_threshold:
+            continue
+        act = d[m].fillna(0).to_numpy() > flow_threshold
+        start = act & ~np.r_[False, act[:-1]]
+        seg = np.where(act, np.cumsum(start), 0)
+        k = 0
+        for s in np.unique(seg[seg > 0]):
+            idx = np.flatnonzero(seg == s)
+            if t[idx[-1]] - t[idx[0]] < min_duration_s:
+                continue
+            k += 1
+            g = d.iloc[idx]
+            rel = g["elapsed_s"].to_numpy(float) - t[idx[0]] - skip_s
+            keep = rel >= 0
+            if keep.sum() < 3:
+                continue
+            g = g[keep]
+            step = np.floor(rel[keep] / step_s).astype(int)
+            cols = {"r": (g["tmp"] * mu.loc[g.index] / g[m].where(g[m] > 0)).to_numpy(float),
+                    "tmp": g["tmp"].to_numpy(float), "flow": g[m].to_numpy(float)}
+            for v in ("temperature", "turbidity"):
+                if v in g:
+                    cols[v] = g[v].to_numpy(float)
+            gr = pd.DataFrame(cols).groupby(step).median()
+            gr.index.name = "step"
+            gr = gr.reset_index()
+            gr.insert(0, "mcycle", k)
+            gr.insert(0, "module", m.split("_")[0])
+            gr["t_min"] = (gr["step"] + 0.5) * step_s / 60.0
+            parts.append(gr)
+    if not parts:
+        return pd.DataFrame()
+    out = pd.concat(parts, ignore_index=True)
+    if run is not None:
+        out.insert(0, "run", run)
+        out.insert(1, "unit", run + ":" + out["module"])
+    return out

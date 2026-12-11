@@ -153,3 +153,18 @@ def test_signatures_use_fixed_window_and_no_length():
     assert "w3_r_drift" in sig and sig["w3_r_drift"].notna().all()
     assert not any("duration" in c for c in sig.columns)
     assert "w30_r_drift" not in sig or sig["w30_r_drift"].isna().all()   # cycles are 20 min
+
+
+def test_trajectories_grid():
+    from cyclecast import module_cycle_trajectories
+    rows, t = [], 0.0
+    for slot in range(6):
+        off = ("e1", "e2", "e3")[slot % 3]
+        for i in range(600):
+            fl = {m: (0.0 if m == off else 10.0) for m in ("e1", "e2", "e3")}
+            rows.append(dict(elapsed_s=t, uf_inlet_p=15 + 0.001 * i, uf_filtrate_p=10.0,
+                             temperature=20.0, e1_flow=fl["e1"], e2_flow=fl["e2"], e3_flow=fl["e3"]))
+            t += 1
+    tr = module_cycle_trajectories(pd.DataFrame(rows), run="x")
+    assert {"unit", "mcycle", "step", "t_min", "r", "flow"} <= set(tr.columns)
+    assert tr.groupby(["unit", "mcycle"]).step.apply(lambda s: (s.diff().dropna() == 1).all()).all()

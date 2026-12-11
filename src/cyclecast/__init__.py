@@ -10,6 +10,7 @@ from .cycles import (
     cycle_table,
     module_cycle_signatures,
     module_cycle_table,
+    module_cycle_trajectories,
     resistance_m1,
     segment_cycles,
 )
@@ -23,6 +24,7 @@ __version__ = "0.1.0"
 __all__ = [
     "CycleRegimeForecaster", "GlobalModel", "Persistence", "WalkForward",
     "cluster_stability", "cycle_table", "diebold_mariano", "feature_columns",
-    "mae", "make_supervised", "mase", "module_cycle_signatures", "module_cycle_table", "resistance_m1", "rmse",
+    "mae", "make_supervised", "mase", "module_cycle_signatures", "module_cycle_table",
+    "module_cycle_trajectories", "resistance_m1", "rmse",
     "segment_cycles", "select_k",
 ]
